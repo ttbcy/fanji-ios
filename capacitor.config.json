@@ -1,0 +1,9 @@
+{
+  "appId": "com.fanji.app",
+  "appName": "饭记",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "allowsLinkPreview": false
+  }
+}
