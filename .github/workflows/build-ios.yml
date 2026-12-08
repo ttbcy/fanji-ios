@@ -1,0 +1,76 @@
+name: Build iOS (unsigned IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install Capacitor
+        run: npm install
+
+      - name: Create iOS project
+        run: npx cap add ios --packagemanager SPM
+
+      - name: App icon
+        run: |
+          python3 - <<'PY'
+          import json, shutil, glob
+          d = glob.glob("ios/App/App/Assets.xcassets/AppIcon.appiconset")[0]
+          meta = json.load(open(d + "/Contents.json"))
+          names = [i["filename"] for i in meta["images"] if "filename" in i]
+          for n in set(names):
+              shutil.copy("assets/icon.png", d + "/" + n)
+          print("icon files:", names)
+          PY
+
+      - name: Info.plist (permissions, name)
+        run: |
+          PLIST=ios/App/App/Info.plist
+          pb() { /usr/libexec/PlistBuddy -c "Set :$1 \"$2\"" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :$1 string \"$2\"" "$PLIST"; }
+          pb CFBundleDisplayName "饭记"
+          pb NSCameraUsageDescription "拍下好吃的食物，保存到饭记"
+          pb NSPhotoLibraryUsageDescription "从相册选择美食照片"
+          pb NSLocationWhenInUseUsageDescription "记录你吃到好东西的位置"
+          plutil -p "$PLIST" | head -40
+
+      - name: Sync web assets
+        run: npx cap sync ios
+
+      - name: Build (no code signing)
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry fanji.ipa Payload
+          ls -lh fanji.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fanji-ipa
+          path: fanji.ipa
